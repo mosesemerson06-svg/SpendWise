@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "267909097261",
+    "project_id": "spendwise-31528",
+    "storage_bucket": "spendwise-31528.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:267909097261:android:5cb85c00b203506c8895a4",
+        "android_client_info": {
+          "package_name": "com.example.spendwise"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAkO8UXOfcspTtdkvPk28Qu-WOQ9HnMJRU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

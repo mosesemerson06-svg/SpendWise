@@ -1,0 +1,359 @@
+import 'screens/budget_screen.dart';
+import 'screens/reports_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
+import 'firebase_options.dart';
+import 'models/transaction.dart';
+import 'screens/add_transaction.dart';
+import 'screens/login_screen.dart';
+import 'services/firestore_service.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+
+  runApp(const SpendWise());
+}
+
+class SpendWise extends StatelessWidget {
+  const SpendWise({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'SpendWise',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        brightness: Brightness.dark,
+        colorSchemeSeed: Colors.deepPurple,
+        scaffoldBackgroundColor: const Color(0xFF10101C),
+        useMaterial3: true,
+      ),
+      home: StreamBuilder<User?>(
+        stream: FirebaseAuth.instance.authStateChanges(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Scaffold(
+              body: Center(
+                child: CircularProgressIndicator(),
+              ),
+            );
+          }
+
+          if (snapshot.hasError) {
+            return const Scaffold(
+              body: Center(child: Text('Authentication error')),
+            );
+          }
+
+          if (snapshot.hasData) {
+            return Dashboard(
+              key: ValueKey(snapshot.data!.uid),
+              uid: snapshot.data!.uid,
+            );
+          }
+
+          return const LoginScreen();
+        },
+      ),
+    );
+  }
+}
+
+class Dashboard extends StatefulWidget {
+  final String uid;
+
+  const Dashboard({
+    super.key,
+    required this.uid,
+  });
+
+  @override
+  State<Dashboard> createState() => _DashboardState();
+}
+
+class _DashboardState extends State<Dashboard> {
+  late final FirestoreService service;
+  late final Stream<List<Transaction>> transactionStream;
+
+  @override
+  void initState() {
+    super.initState();
+
+    service = FirestoreService(widget.uid);
+    transactionStream = service.getTransactions();
+  }
+
+  void showMessage(String message) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  Future<void> addTransaction() async {
+    final result = await Navigator.push<Transaction>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const AddTransaction(),
+      ),
+    );
+
+    if (result != null && mounted) {
+      try {
+        await service.addTransaction(result);
+        showMessage('Transaction saved successfully');
+      } catch (e) {
+        showMessage('Unable to save transaction: $e');
+      }
+    }
+  }
+
+  Future<void> deleteTransaction(String id) async {
+    try {
+      await service.deleteTransaction(id);
+      showMessage('Transaction deleted');
+    } catch (e) {
+      showMessage('Unable to delete transaction: $e');
+    }
+  }
+
+  Widget summaryCard(
+    String title,
+    double amount,
+    Color color,
+    IconData icon,
+  ) {
+    return Expanded(
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              Icon(icon, color: color),
+              const SizedBox(height: 8),
+              Text(title),
+              Text(
+                '₹${amount.toStringAsFixed(2)}',
+                style: TextStyle(
+                  color: color,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('SpendWise'),
+        centerTitle: true,
+        actions: [
+          IconButton(
+  tooltip: 'Monthly Budget',
+  icon: const Icon(Icons.account_balance_wallet_outlined),
+  onPressed: () {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => BudgetScreen(
+          uid: widget.uid,
+        ),
+      ),
+    );
+  },
+),
+          IconButton(
+            tooltip: 'Logout',
+            icon: const Icon(Icons.logout),
+            onPressed: () async {
+              await FirebaseAuth.instance.signOut();
+            },
+          ),
+          IconButton(
+  tooltip: 'Monthly Reports',
+  icon: const Icon(Icons.bar_chart),
+  onPressed: () {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ReportsScreen(
+         transactionStream: service.getTransactions(),
+        ),
+      ),
+    );
+  },
+),
+          
+
+        ],
+      ),
+      body: StreamBuilder<List<Transaction>>(
+        stream: transactionStream,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(
+              child: Text('Database error: ${snapshot.error}'),
+            );
+          }
+
+          if (!snapshot.hasData) {
+            return const Center(
+              child: CircularProgressIndicator(),
+            );
+          }
+
+          final transactions = snapshot.data!;
+
+          final income = transactions
+              .where((t) => t.isIncome)
+              .fold<double>(0, (sum, t) => sum + t.amount);
+
+          final expenses = transactions
+              .where((t) => !t.isIncome)
+              .fold<double>(0, (sum, t) => sum + t.amount);
+
+          final balance = income - expenses;
+
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 650),
+              child: ListView(
+                padding: const EdgeInsets.all(20),
+                children: [
+                  const Text(
+                    'Welcome Back!',
+                    style: TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  Container(
+                    padding: const EdgeInsets.all(30),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [
+                          Color(0xFF673AB7),
+                          Color(0xFF9575CD),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: Column(
+                      children: [
+                        const Text('Total Balance'),
+                        const SizedBox(height: 10),
+                        Text(
+                          '₹${balance.toStringAsFixed(2)}',
+                          style: const TextStyle(
+                            fontSize: 36,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  Row(
+                    children: [
+                      summaryCard(
+                        'Income',
+                        income,
+                        Colors.greenAccent,
+                        Icons.arrow_downward,
+                      ),
+                      summaryCard(
+                        'Expenses',
+                        expenses,
+                        Colors.redAccent,
+                        Icons.arrow_upward,
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 25),
+
+                  const Text(
+                    'Recent Transactions',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+
+                  const SizedBox(height: 15),
+
+                  if (transactions.isEmpty)
+                    const Center(
+                      child: Text('No transactions yet'),
+                    ),
+
+                  ...transactions.map(
+                    (t) => Card(
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          child: Icon(
+                            t.isIncome
+                                ? Icons.arrow_downward
+                                : Icons.arrow_upward,
+                            color: t.isIncome
+                                ? Colors.greenAccent
+                                : Colors.redAccent,
+                          ),
+                        ),
+                        title: Text(t.title),
+                        subtitle: Text(t.category),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${t.isIncome ? '+' : '-'}₹${t.amount.toStringAsFixed(2)}',
+                              style: TextStyle(
+                                color: t.isIncome
+                                    ? Colors.greenAccent
+                                    : Colors.redAccent,
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: t.id == null
+                                  ? null
+                                  : () => deleteTransaction(t.id!),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 80),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: addTransaction,
+        icon: const Icon(Icons.add),
+        label: const Text('Add Transaction'),
+      ),
+    );
+  }
+}
